@@ -1,5 +1,5 @@
-import {openZip} from './zip-reader.js?v=2.9.3';
-import {detectHeaders,normalizeComplaint,canonicalOutlet,normalized} from './parser-core.js?v=2.9.3';
+import {openZip} from './zip-reader.js?v=2.10.0';
+import {detectHeaders,normalizeComplaint,canonicalOutlet,normalized} from './parser-core.js?v=2.10.0';
 const xmlDecode=s=>String(s??'').replace(/&(?:#x([\da-f]+)|#(\d+)|amp|lt|gt|quot|apos);/gi,(full,hex,dec)=>{
   if(hex||dec){const n=parseInt(hex||dec,hex?16:10);return Number.isFinite(n)&&n<=0x10ffff?String.fromCodePoint(n):full;}
   return ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"})[full.toLowerCase()]??full;
@@ -60,7 +60,7 @@ function csvRows(text){
 }
 // Import is provisional until user confirms the review. Missing coach columns are
 // allowed only under an explicitly acknowledged outlet-only import policy.
-export function collector(period){
+export function collector(period,{preserveRows=false}={}){
   const seen=new Set(),records=[],reasonCounts={},unknown=new Map(),otherCoaches=new Map(),mismatches=[];
   let headerSheets=0,ignored=0,dateMismatch=0,duplicate=0,missingStatus=0,unverified=0;const sourceSheets=[];const identities=new Set();let possibleDuplicates=0;
   const warnings=[];
@@ -77,7 +77,7 @@ export function collector(period){
       }
       // Exact repeated records are safe to collapse; changed closure/action rows are not silently dropped.
       const {id,sourceRow:source,identity,...fields}=res;const signature=JSON.stringify(fields);
-      if(seen.has(signature)){duplicate++;return;}seen.add(signature);
+      if(seen.has(signature)){duplicate++;if(!preserveRows)return;}seen.add(signature);
       if(identities.has(res.identity))possibleDuplicates++;identities.add(res.identity);
       if(res.coachUnverified)unverified++;
       if(res.orderDate&&/^\d{4}-\d\d-\d\d$/.test(res.orderDate)&&res.orderDate.slice(0,7)!==period)dateMismatch++;
@@ -169,7 +169,7 @@ async function readXlsx(file,period){
  const errors=[];let chosen=null;
  for(let i=0;i<ordered.length;i++){
   const sheet=ordered[i],candidates=[];
-  const rescue=collector(period);rescue.sheet(PHSL_COLUMNS,sheet.title);
+  const rescue=collector(period,{preserveRows:true});rescue.sheet(PHSL_COLUMNS,sheet.title);
   let confirmedHeader=false,rescueHints=0;
   try{
    const stream=await zip.entryStream(sheet.name);
@@ -184,6 +184,8 @@ async function readXlsx(file,period){
   const candidate=chooseCandidate(candidates);
   let result=candidate?.result||null,quality=candidate?.evidence.strength||0;
   const fallback=rescue.result();
+  // A recognized Master Sheet is the source register; do not choose a summary by record count.
+  if(master(sheet)&&confirmedHeader){chosen={result:fallback,quality:5,sheetTitle:sheet.title};break;}
   const rescueValid=fallback.records.length>0&&(confirmedHeader||rescueHints>=2||(master(sheet)&&rescueHints>=1));
   if(rescueValid&&(!result||fallback.records.length>result.records.length||
        (fallback.records.length===result.records.length&&complaintCoverage(fallback.records)>complaintCoverage(result.records)))){

@@ -1,10 +1,14 @@
-# Customer Complaints Hub v2.9.3
-A mobile-friendly, offline-first reporting application for GitHub Pages.
+# Customer Complaints Hub 2.10.0
 
-**June import repair:** A second extraction path now recognizes the PHSL complaint register using independently checked cell positions. It is used when the generic importer misses records. It is not dependent on the Area Coach name. Only one of the 14 approved outlets determines complaint eligibility; a near match is only accepted when unambiguous.
+Offline-first complaint reporting for 14 approved outlets. Select a monthly PHSL workbook; the month and year are detected from its filename, extraction runs automatically, and new months are saved directly. Replacing an existing month requires confirmation. For a filename without a month/year, select the reporting period manually. Reports stay on the device.
 
-To recover records missed in prior uploads, back up your browser data and reimport the source Excel workbook. An empty report never overwrites a saved month.
+## Extraction
+- Use the recognized Master Sheet (including Master Sheet (2)) and its anchored columns, not summary sheets.
+- Match approved outlets and explicit aliases only; Kegalle is not Megalle.
+- Retain each PHSL source row and original outlet, coach, description, and date values. Historical reporting ownership remains Morris through May 2026; the six Tharanga outlets transfer in June. Source coach and reporting coach are separate.
+- The existing administrative closure rule remains in effect; the original closure status is retained separately.
+- Empty imports never replace saved data.
 
-All six source workbooks were tested using both the native and fallback ZIP readers. The complete counts (April through September) were 30, 20, 28, 33, 30 and 15. The original June file returned 28 records. A synthetic altered June report with most headers renamed also returned 28; the old reader returned 13.
+Independent source extraction of the six supplied 2026 workbooks: April 27, May 18, June 27, July 31, August 30, September 15 (148 rows total). Older releases included eight Kegalle rows. Reimport original reports to correct old snapshots; they are not automatically modified.
 
-Use only the GitHub repository for releases. All source, versioned offline scripts and tests must be updated together. The top bar shows v2.9.3.
+Run `node build.mjs` to regenerate versioned scripts; run `npm test` for regression tests. Do not commit customer workbooks or browser backups.
