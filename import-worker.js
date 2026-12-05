@@ -1,5 +1,5 @@
-import {openZip} from './zip-reader.js?v=2.10.0';
-import {detectHeaders,normalizeComplaint,canonicalOutlet,normalized} from './parser-core.js?v=2.10.0';
+import {openZip} from './zip-reader.js?v=2.10.1';
+import {detectHeaders,normalizeComplaint,canonicalOutlet,normalized} from './parser-core.js?v=2.10.1';
 const xmlDecode=s=>String(s??'').replace(/&(?:#x([\da-f]+)|#(\d+)|amp|lt|gt|quot|apos);/gi,(full,hex,dec)=>{
   if(hex||dec){const n=parseInt(hex||dec,hex?16:10);return Number.isFinite(n)&&n<=0x10ffff?String.fromCodePoint(n):full;}
   return ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"})[full.toLowerCase()]??full;
@@ -76,6 +76,7 @@ export function collector(period,{preserveRows=false}={}){
         return;
       }
       // Exact repeated records are safe to collapse; changed closure/action rows are not silently dropped.
+      res.sourceSheet=sourceSheets[0]||'';
       const {id,sourceRow:source,identity,...fields}=res;const signature=JSON.stringify(fields);
       if(seen.has(signature)){duplicate++;if(!preserveRows)return;}seen.add(signature);
       if(identities.has(res.identity))possibleDuplicates++;identities.add(res.identity);
@@ -176,11 +177,11 @@ async function readXlsx(file,period){
    await parseXmlRows(stream,shared,(row,rowNum)=>{
      captureTableRow(candidates,row,rowNum,period,sheet.title);
      if(phslHeaderRow(row)){confirmedHeader=true;return;}
-     if(Number(rowNum)<=1||!canonicalOutlet(row.C))return;
+     if(Number(rowNum)<=1)return;
      if(phslDataRow(row))rescueHints++;
-     rescue.add(row,PHSL_COLUMNS,rowNum);
+     if(confirmedHeader||canonicalOutlet(row.C))rescue.add(row,PHSL_COLUMNS,rowNum);
    },(pct,scanned)=>postMessage({type:'progress',percent:Math.min(96,Math.floor((i+pct/100)/ordered.length*96)),label:`Checking ${sheet.title} · ${scanned.toLocaleString()} rows scanned`}),sheet.uncompressed);
-  }catch(e){errors.push(`${sheet.title}: ${String(e?.message||e)}`);continue;}
+  }catch(e){if(master(sheet))throw Error(`The source register could not be read completely: ${String(e?.message||e)}`);errors.push(`${sheet.title}: ${String(e?.message||e)}`);continue;}
   const candidate=chooseCandidate(candidates);
   let result=candidate?.result||null,quality=candidate?.evidence.strength||0;
   const fallback=rescue.result();

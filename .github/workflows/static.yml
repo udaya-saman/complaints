@@ -31,13 +31,35 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify generated release bundles
+        run: |
+          node build.mjs
+          git diff --exit-code
+      - name: Run automated regression tests
+        run: npm test
+      - name: Install browser test dependencies
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Run browser smoke tests
+        run: npm run test:browser
       - name: Setup Pages
         uses: actions/configure-pages@v5
+      - name: Stage only application assets
+        run: |
+          mkdir -p site/assets
+          cp index.html 404.html manifest.webmanifest sw.js update.html app-version.json .nojekyll site/
+          cp hub-2.10.*.js workbook-2.10.*.js startup-2.10.*.js styles-2.10.*.css repair-2.10.*.js update-2.10.*.html site/
+          cp hub-2.9.3.js workbook-2.9.3.js startup-2.9.3.js styles-2.9.3.css repair-2.9.3.js update-2.9.3.html site/
+          cp assets/*.png site/assets/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: '.'
+          path: 'site'
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

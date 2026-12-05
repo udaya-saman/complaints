@@ -118,12 +118,13 @@ export function normalizeComplaint(row,map,sourceRow='',period='',{allowMissingC
  const expectedCoach=coachForOutletAtPeriod(outlet,period),coachValue=pick('coach');
  const orderDate=excelDate(pick('orderDate')),orderNumber=pick('orderNumber'),customerName=pick('customerName');
  const closedFlag=pick('closedFlag'),closureDirective=pick('closureDirective'),statusRaw=pick('status');
- const r={period,outlet,sourceOutlet:pick('outlet'),sourceOrderDate:pick('orderDate'),sourceDescription:pick('description'),cluster:expectedCoach,areaCoach:expectedCoach,sourceAreaCoach:coachValue,coachUnverified:false,
+ const sourceFields=Object.fromEntries(Object.entries(map).map(([key,col])=>[key,String(row[col]??'')]));
+ const r={period,outlet,sourceFields,sourceOutlet:sourceFields.outlet??'',sourceOrderDate:sourceFields.orderDate??'',sourceDescription:sourceFields.description??'',cluster:expectedCoach,areaCoach:expectedCoach,sourceAreaCoach:coachValue,coachUnverified:false,
   orderDate,orderNumber,customerName,customerContact:pick('customerContact'),lodgedBy:pick('lodgedBy'),
   description,complaintType:pick('type'),category:normalizeCategory(pick('type')),status:classifyStatus(statusRaw,closedFlag,closureDirective),statusRaw,closedFlag,closureDirective,
   action:pick('action'),salesAction:pick('salesAction'),customerFeedback:pick('feedback'),notes:pick('notes'),
   complaintChannel:pick('channel'),serviceChannel:pick('service'),product:pick('product'),sourceRow:Number(sourceRow)||0};
- r.identity=complaintIdentity(r);r.id=fnv([period,r.identity,normalized(r.description),r.sourceRow].join('|'));return r;
+ r.identity=complaintIdentity(r);r.id=[period,r.sourceRow,r.identity].join('-');return r;
 }
 // Only the approved outlet name is checked, including restored records.
 export function verifiedRecordScope(r){return !!r&&!!canonicalOutlet(r.outlet);}
