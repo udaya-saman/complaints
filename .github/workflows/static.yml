@@ -45,17 +45,14 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
-      - name: Run browser smoke tests
+      - name: Stage only application assets
+        run: node build.mjs --stage site
+      - name: Run browser smoke tests on the staged release
         run: npm run test:browser
+        env:
+          APP_ASSET_DIR: site
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Stage only application assets
-        run: |
-          mkdir -p site/assets
-          cp index.html 404.html manifest.webmanifest sw.js update.html app-version.json .nojekyll site/
-          cp hub-2.10.*.js workbook-2.10.*.js startup-2.10.*.js styles-2.10.*.css repair-2.10.*.js update-2.10.*.html site/
-          cp hub-2.9.3.js workbook-2.9.3.js startup-2.9.3.js styles-2.9.3.css repair-2.9.3.js update-2.9.3.html site/
-          cp assets/*.png site/assets/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

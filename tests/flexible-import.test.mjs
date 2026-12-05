@@ -18,8 +18,6 @@ test('missing optional fields and unrelated Area Coach are accepted by outlet',(
 });
 test('worker supports duplicate master sheets and Excel macro extensions',()=>{
  const worker=readFileSync(new URL('../import-worker.js',import.meta.url),'utf8');
- assert.ok(worker.includes('const ordered=[...sheets]'));
- assert.ok(worker.includes('accepted>chosen.result.records.length'));
  assert.ok(worker.includes("['xlsx','xlsm','csv']"));
  assert.ok(worker.includes('missingCoachColumn'));
 });

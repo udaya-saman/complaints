@@ -1,5 +1,5 @@
-import {openZip} from './zip-reader.js?v=2.10.1';
-import {detectHeaders,normalizeComplaint,canonicalOutlet,normalized} from './parser-core.js?v=2.10.1';
+import {openZip} from './zip-reader.js';
+import {detectHeaders,normalizeComplaint,canonicalOutlet,normalized} from './parser-core.js';
 const xmlDecode=s=>String(s??'').replace(/&(?:#x([\da-f]+)|#(\d+)|amp|lt|gt|quot|apos);/gi,(full,hex,dec)=>{
   if(hex||dec){const n=parseInt(hex||dec,hex?16:10);return Number.isFinite(n)&&n<=0x10ffff?String.fromCodePoint(n):full;}
   return ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'"})[full.toLowerCase()]??full;
@@ -7,7 +7,7 @@ const xmlDecode=s=>String(s??'').replace(/&(?:#x([\da-f]+)|#(\d+)|amp|lt|gt|quot
 const attr=(tag,key)=>{const r=new RegExp('(?:^|\\s)'+key+'="([^"]*)"');return tag.match(r)?.[1]||'';};
 const sharedValues=xml=>{
   const out=[];const re=/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g;let m;
-  while((m=re.exec(xml))){let t='',inner=m[1];const ts=/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;let part;while((part=ts.exec(inner)))t+=xmlDecode(part[1]);out.push(t);}
+  while((m=re.exec(xml))){let t='',inner=m[1].replace(/<rPh\b[^>]*>[\s\S]*?<\/rPh>/g,'');const ts=/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g;let part;while((part=ts.exec(inner)))t+=xmlDecode(part[1]);out.push(t);}
   return out;
 };
 export const readCells=(fragment,shared)=>{
@@ -58,36 +58,41 @@ function csvRows(text){
   if(quoted)throw Error('The CSV contains an unfinished quoted field. Export it again and retry.');
   if(field!==''||row.length){row.push(field);rows.push(row);}return rows;
 }
-// Import is provisional until user confirms the review. Missing coach columns are
-// allowed only under an explicitly acknowledged outlet-only import policy.
-export function collector(period,{preserveRows=false}={}){
-  const seen=new Set(),records=[],reasonCounts={},unknown=new Map(),otherCoaches=new Map(),mismatches=[];
-  let headerSheets=0,ignored=0,dateMismatch=0,duplicate=0,missingStatus=0,unverified=0;const sourceSheets=[];const identities=new Set();let possibleDuplicates=0;
-  const warnings=[];
-  return {
-    sheet(mapping,sheetName){headerSheets++;sourceSheets.push(sheetName);},
-    add(row,map,sourceRow){
-      // Excel formulas fill blank template rows with #N/A; those are not complaints.
-      const meaningful=key=>{const v=String(row[map[key]]??'').trim();return v&&!/^#(?:N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!)$/i.test(v);};
-      if(!['outlet','description','type','customerName','orderNumber'].some(meaningful))return;
-      const res=normalizeComplaint(row,map,sourceRow,period);
-      if(res.ignored){ignored++;reasonCounts[res.reason]=(reasonCounts[res.reason]||0)+1;
-        if(res.reason==='unknownOutlet')unknown.set(res.originalOutlet,(unknown.get(res.originalOutlet)||0)+1);
-        return;
-      }
-      // Exact repeated records are safe to collapse; changed closure/action rows are not silently dropped.
-      res.sourceSheet=sourceSheets[0]||'';
-      const {id,sourceRow:source,identity,...fields}=res;const signature=JSON.stringify(fields);
-      if(seen.has(signature)){duplicate++;if(!preserveRows)return;}seen.add(signature);
-      if(identities.has(res.identity))possibleDuplicates++;identities.add(res.identity);
-      if(res.coachUnverified)unverified++;
-      if(res.orderDate&&/^\d{4}-\d\d-\d\d$/.test(res.orderDate)&&res.orderDate.slice(0,7)!==period)dateMismatch++;
-      if(!res.statusRaw&&!res.closedFlag)missingStatus++;
-      records.push(res);
-    },
-    result(){return {period,records,stats:{found:records.length,ignored,reasonCounts,duplicate,dateMismatch,headerSheets,missingStatus,unverified,sourceSheets,possibleDuplicates,
-      missingCoachColumn:false,unknownOutlets:Object.fromEntries(unknown),excludedCoaches:Object.fromEntries(otherCoaches),mismatches,warnings}};}
-  };
+// Source rows are retained even when their mapped values are identical.
+export function collector(period,{date1904=false}={}) {
+ const seen = new Set(), records = [], reasonCounts = {}, unknown = new Map(), identities = new Set();
+ let ignored = 0, dateMismatch = 0, duplicate = 0, missingStatus = 0, possibleDuplicates = 0;
+ const sourceSheets = [];
+ return {
+  sheet(_mapping,sheetName) { sourceSheets.push(sheetName); },
+  add(row,map,sourceRow) {
+   const meaningful = key => {
+    const value = String(row[map[key]] ?? '').trim();
+    return value && !/^#(?:N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!)$/i.test(value);
+   };
+   if (!['outlet','description','type','customerName','orderNumber'].some(meaningful)) return;
+   const record = normalizeComplaint(row,map,sourceRow,period,{date1904});
+   if (record.ignored) {
+    ignored++;
+    reasonCounts[record.reason] = (reasonCounts[record.reason] || 0) + 1;
+    if (record.reason === 'unknownOutlet') unknown.set(record.originalOutlet,(unknown.get(record.originalOutlet)||0)+1);
+    return;
+   }
+   record.sourceSheet = sourceSheets[0] || '';
+   const signature = JSON.stringify(record.sourceFields);
+   if (seen.has(signature)) duplicate++;
+   seen.add(signature);
+   if (identities.has(record.identity)) possibleDuplicates++;
+   identities.add(record.identity);
+   if (record.orderDate && /^\d{4}-\d\d-\d\d$/.test(record.orderDate) && record.orderDate.slice(0,7) !== period) dateMismatch++;
+   if (!record.statusRaw && !record.closedFlag) missingStatus++;
+   records.push(record);
+  },
+  result() {
+   return {period,records,stats:{found:records.length,ignored,reasonCounts,duplicate,dateMismatch,headerSheets:sourceSheets.length,missingStatus,
+    sourceSheets,possibleDuplicates,missingCoachColumn:false,unknownOutlets:Object.fromEntries(unknown),warnings:[]}};
+  }
+ };
 }
 // Locate the real complaint header, not the first occurrence of "Outlet".
 const CORE_FIELDS=['description','type','orderDate','orderNumber','customerName','status','closedFlag','action','salesAction','customerContact','lodgedBy'];
@@ -98,29 +103,26 @@ function headerEvidence(map){
  const score=fields.reduce((n,key)=>n+({description:5,type:3,orderNumber:3,orderDate:3,customerName:2,status:2,closedFlag:2,action:2,salesAction:2,customerContact:1,lodgedBy:1}[key]||1),0);
  return {strength:strong.length>=2?3:strong.length===1?2:fields.length?1:0,score,fieldCount:fields.length};
 }
-function newCandidate(map,sheetName,rowNumber,period){
- const c=collector(period);c.sheet(map,sheetName);
+function newCandidate(map,sheetName,rowNumber,period,options){
+ const c=collector(period,options);c.sheet(map,sheetName);
  return {map,c,sheetName,headerRow:Number(rowNumber)||0,rows:0,evidence:headerEvidence(map)};
 }
 function chooseCandidate(candidates){
  const evaluated=candidates.map(candidate=>({...candidate,result:candidate.c.result()}));
- const usable=evaluated.filter(c=>c.result.records.length>0&&c.evidence.strength>0);
+ const usable=evaluated.filter(c=>c.result.records.length>0);
  const qualified=usable.filter(c=>c.evidence.strength>=2);
  const pool=qualified.length?qualified:usable;
  if(!pool.length)return evaluated.sort((a,b)=>b.evidence.strength-a.evidence.strength||b.evidence.score-a.evidence.score)[0]||null;
  return pool.sort((a,b)=>b.evidence.strength-a.evidence.strength||b.result.records.length-a.result.records.length||b.evidence.score-a.evidence.score||a.headerRow-b.headerRow)[0];
 }
-function captureTableRow(candidates,row,rowNum,period,sheetTitle){
+function captureTableRow(candidates,row,rowNum,period,sheetTitle,options){
  if(!Object.values(row).some(v=>String(v).trim()))return;
- const map=detectHeaders(row);
+ const hasKnownOutlet=candidates.some(candidate=>canonicalOutlet(row[candidate.map.outlet]));
+ const map=hasKnownOutlet?null:detectHeaders(row);
  if(map){
-  const evidence=headerEvidence(map);
-  if(evidence.fieldCount>0){
-   const signature=Object.entries(map).sort(([a],[b])=>a.localeCompare(b)).map(([field,col])=>field+':'+col).join('|');
-   if(!candidates.some(c=>c.signature===signature)&&candidates.length<24){
-    const candidate=newCandidate(map,sheetTitle,rowNum,period);candidate.signature=signature;candidates.push(candidate);
-   }
-   return;
+  const signature=Object.entries(map).sort(([a],[b])=>a.localeCompare(b)).map(([field,col])=>field+':'+col).join('|');
+  if(!candidates.some(c=>c.signature===signature)&&candidates.length<24){
+   const candidate=newCandidate(map,sheetTitle,rowNum,period,options);candidate.signature=signature;candidates.push(candidate);
   }
   return;
  }
@@ -133,9 +135,13 @@ function captureTableRow(candidates,row,rowNum,period,sheetTitle){
 const PHSL_COLUMNS={coach:'B',outlet:'C',orderDate:'D',customerName:'F',customerContact:'G',orderNumber:'H',service:'I',channel:'J',type:'K',product:'N',description:'O',salesAction:'P',lodgedBy:'Q',action:'R',closedFlag:'U',closureDirective:'V',status:'W',feedback:'X',notes:'Y'};
 function phslHeaderRow(row){
  const norm=key=>normalized(row[key]);
- if(norm('C')!=='outlet')return false;
+ if(norm('C')!=='outlet')return null;
  const anchors=[['D','orderdate'],['F','customername'],['H','ordernumber'],['I','servicechannel'],['J','complaintchannel'],['K','complainttype'],['W','salescentreclosurestatus']];
- return anchors.filter(([key,value])=>norm(key)===value).length>=2;
+ const matched=anchors.filter(([key,value])=>norm(key)===value).length;
+ if(matched<2)return null;
+ // Explicit labels take precedence when columns have moved. Reserve the
+ // position-only rescue for the recognizable PHSL template.
+ return {...(matched>=6?PHSL_COLUMNS:{}),...detectHeaders(row),outlet:'C'};
 }
 function phslDataRow(row){
  if(!canonicalOutlet(row.C))return false;
@@ -149,6 +155,8 @@ async function readXlsx(file,period){
  postMessage({type:'progress',percent:1,label:'Finding complaint records…'});
  const zip=await openZip(file),shared=sharedValues(await zip.entryText('xl/sharedStrings.xml',120*1024*1024));
  const workbook=await zip.entryText('xl/workbook.xml'),rels=await zip.entryText('xl/_rels/workbook.xml.rels');
+ const properties=workbook.match(/<workbookPr\b[^>]*>/)?.[0]||'';
+ const options={date1904:['1','true'].includes(attr(properties,'date1904'))};
  const links=new Map();
  for(const m of rels.matchAll(/<Relationship\b[^>]*>/g)){
   const tag=m[0],target=xmlDecode(attr(tag,'Target'));
@@ -165,42 +173,59 @@ async function readXlsx(file,period){
  }
  if(!sheets.length)throw Error('No readable Excel worksheets were found.');
  const master=x=>/^master\s*sheet(?:\s*\(\d+\))?$/i.test(x.title.trim());
- const summary=x=>/^(data\s*sheet|summary|complaint\s*insights|closure\s*snapshot|pivot\s*table|dashboard)\s*$/i.test(x.title.trim());
- const ordered=[...sheets].sort((a,b)=>{const rank=x=>master(x)?0:!x.hidden&&!summary(x)?1:!x.hidden?2:3;return rank(a)-rank(b);});
- const errors=[];let chosen=null;
+ const summary=x=>/^(data\s*sheet|summary|complaint\s*insights|closure\s*snapshot|pivot\s*table|dashboard)(?:\s*\(\d+\))?$/i.test(x.title.trim());
+ const named=sheets.filter(master),visibleMasters=named.filter(sheet=>!sheet.hidden);
+ const ordered=visibleMasters.length?visibleMasters:named.length?named:sheets.filter(sheet=>!sheet.hidden&&!summary(sheet));
+ const errors=[],foundMasters=[];
+ let chosen=null;
  for(let i=0;i<ordered.length;i++){
   const sheet=ordered[i],candidates=[];
-  const rescue=collector(period,{preserveRows:true});rescue.sheet(PHSL_COLUMNS,sheet.title);
-  let confirmedHeader=false,rescueHints=0;
+  const fallbackCollector=collector(period,options);
+  fallbackCollector.sheet(PHSL_COLUMNS,sheet.title);
+  let anchored=null,sourceMap=null,rescueHints=0;
   try{
    const stream=await zip.entryStream(sheet.name);
    await parseXmlRows(stream,shared,(row,rowNum)=>{
-     captureTableRow(candidates,row,rowNum,period,sheet.title);
-     if(phslHeaderRow(row)){confirmedHeader=true;return;}
-     if(Number(rowNum)<=1)return;
-     if(phslDataRow(row))rescueHints++;
-     if(confirmedHeader||canonicalOutlet(row.C))rescue.add(row,PHSL_COLUMNS,rowNum);
-   },(pct,scanned)=>postMessage({type:'progress',percent:Math.min(96,Math.floor((i+pct/100)/ordered.length*96)),label:`Checking ${sheet.title} · ${scanned.toLocaleString()} rows scanned`}),sheet.uncompressed);
-  }catch(e){if(master(sheet))throw Error(`The source register could not be read completely: ${String(e?.message||e)}`);errors.push(`${sheet.title}: ${String(e?.message||e)}`);continue;}
-  const candidate=chooseCandidate(candidates);
-  let result=candidate?.result||null,quality=candidate?.evidence.strength||0;
-  const fallback=rescue.result();
-  // A recognized Master Sheet is the source register; do not choose a summary by record count.
-  if(master(sheet)&&confirmedHeader){chosen={result:fallback,quality:5,sheetTitle:sheet.title};break;}
-  const rescueValid=fallback.records.length>0&&(confirmedHeader||rescueHints>=2||(master(sheet)&&rescueHints>=1));
+    const map=phslHeaderRow(row);
+    if(map){
+     if(!anchored){anchored=collector(period,options);anchored.sheet(map,sheet.title);sourceMap=map;}
+     return;
+    }
+    if(anchored){
+     anchored.add(row,sourceMap,rowNum);
+     return;
+    }
+    captureTableRow(candidates,row,rowNum,period,sheet.title,options);
+    if(Number(rowNum)<=1)return;
+    if(phslDataRow(row))rescueHints++;
+    if(canonicalOutlet(row.C))fallbackCollector.add(row,PHSL_COLUMNS,rowNum);
+   },(pct)=>postMessage({type:'progress',percent:Math.min(96,Math.floor((i+pct/100)/ordered.length*96)),label:'Reading complaint records'}),sheet.uncompressed);
+  }catch(error){
+   if(master(sheet))throw Error(`The complaint register could not be read completely: ${error.message}`);
+   errors.push(`${sheet.title}: ${error.message}`);
+   continue;
+  }
+  // A recognized register remains authoritative even when it has zero
+  // eligible records. Summary worksheets cannot supply missing complaints.
+  const candidate=anchored?null:chooseCandidate(candidates);
+  let result=anchored?.result()||candidate?.result||null,quality=anchored?5:candidate?.evidence.strength||0;
+  const fallback=fallbackCollector.result();
+  const rescueValid=!anchored&&fallback.records.length>0&&(rescueHints>=2||(master(sheet)&&rescueHints>=1));
   if(rescueValid&&(!result||fallback.records.length>result.records.length||
        (fallback.records.length===result.records.length&&complaintCoverage(fallback.records)>complaintCoverage(result.records)))){
-    result=fallback;quality=4;
+   result=fallback;
+   quality=4;
   }
   if(!result)continue;
-  const accepted=result.records.length;
-  if(accepted&&quality){
-   if(!chosen||quality>chosen.quality||(quality===chosen.quality&&accepted>chosen.result.records.length))chosen={result,quality,sheetTitle:sheet.title};
-  }else if(!chosen){chosen={result,quality,sheetTitle:sheet.title};}
-  if(chosen.result.records.length>0&&chosen.quality>=2&&master(sheet)&&!ordered.slice(i+1).some(master))break;
+  if(master(sheet))foundMasters.push({result,quality});
+  if(!chosen||quality>chosen.quality||(quality===chosen.quality&&result.records.length>chosen.result.records.length))chosen={result,quality};
  }
- if(!chosen)throw Error(errors.length?`No usable complaint sheet found. ${errors[0]}`:'No complaint worksheet could be identified. Check that the file contains an Outlet column and complaint records.');
- const result=chosen.result;result.stats.ignoredSheets=sheets.filter(s=>!result.stats.sourceSheets.includes(s.title)).map(s=>s.title);
+ const populated=foundMasters.filter(register=>register.result.records.length);
+ if(populated.length>1)throw Error('More than one Master Sheet contains complaints. Choose a report with one source register.');
+ if(populated.length===1)chosen=populated[0];
+ if(!chosen)throw Error(errors.length?`No complaint sheet could be read. ${errors[0]}`:'No complaint register with an Outlet heading was found.');
+ const result=chosen.result;
+ result.stats.ignoredSheets=sheets.filter(s=>!result.stats.sourceSheets.includes(s.title)).map(s=>s.title);
  if(errors.length)result.stats.warnings.push(...errors);
  return result;
 }

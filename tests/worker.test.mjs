@@ -14,7 +14,7 @@ test('worker imports approved outlets regardless of Area Coach',async()=>{
  ['Morris','Matara 2','2026-11-05','Ali','J004','Wrong','No','','Pending','0710000003'],
  ['Tharanga','Hikkaduwa','2026-11-05','Kim','J005','Wrong','No','','Pending','0710000004'],
  ['Tharanga','Matara 2','2026-11-05','Jane','J001','Missing','Yes','Tharanga','Pending','0710000000']
- ]));assert.equal(r.records.length,4);assert.equal(r.stats.ignored,1);assert.equal(r.stats.duplicate,1);assert.equal(r.records.find(x=>x.orderNumber==='J003').sourceAreaCoach,'Other Coach');
+ ]));assert.equal(r.records.length,5);assert.equal(r.stats.ignored,1);assert.equal(r.stats.duplicate,1);assert.equal(r.records.find(x=>x.orderNumber==='J003').sourceAreaCoach,'Other Coach');
 });
 
 test('missing Area Coach column is accepted without confirmation',async()=>{
@@ -36,7 +36,7 @@ test('blank CSV lines do not inflate exclusions and malformed quote is rejected'
  const file=make([['Morris','Galle','2026-11-05','Sam','J002','Cold food','No','','Pending','0710000001']]);const text=await file.text();const result=await parse(new File([text+'\n\n'], 'source.csv'));assert.equal(result.stats.ignored,0);await assert.rejects(()=>parse(new File([text+'\n"unfinished'], 'source.csv')),/unfinished quoted field/);
 });
 
-test('different actions/status on same complaint are retained and flagged, identical record collapsed',async()=>{
+test('each source row is retained when status varies or values repeat',async()=>{
  const rows=[['Morris','Galle','2026-11-05','Sam','G1','Missing item','No','','Pending','0710000000'],['Morris','Galle','2026-11-05','Sam','G1','Missing item','Yes','Morris','Pending','0710000000']];
- const r=await parse(make([...rows,rows[0]]));assert.equal(r.records.length,2);assert.equal(r.stats.duplicate,1);assert.equal(r.stats.possibleDuplicates,1);
+ const r=await parse(make([...rows,rows[0]]));assert.equal(r.records.length,3);assert.equal(r.stats.duplicate,1);assert.equal(r.stats.possibleDuplicates,2);assert.equal(new Set(r.records.map(row=>row.id)).size,3);
 });

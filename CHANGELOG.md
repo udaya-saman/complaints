@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.11.0 — Responsive dashboard and automatic extraction
+
+- Redesigned the dashboard, complaint register, filters, and Data library for desktop and phone layouts.
+- Show extracted rows and counts in the upload panel. Save new months automatically and replace existing months with one explicit action.
+- Retain repeated source rows, respect labeled columns when worksheet layouts shift, and protect saved months from empty imports and concurrent overwrites.
+- Remove obsolete release bundles and stage only the current application assets for GitHub Pages.
+
 ## v2.5.0 — Readability and integrated update
 
 - Enlarged text throughout the dashboard, simplified page headings and removed the permanent import advisory while retaining warnings and confirmation.

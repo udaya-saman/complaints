@@ -1,15 +1,101 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
-const get=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const html=get('index.html'),source=get('app.js'),boot=get('startup.js'),styles=get('styles.css');
-const block=source.slice(source.indexOf('const MONTH_NAMES='),source.indexOf('const monthName='))+source.slice(source.indexOf('function useComplaintFile(file)'),source.indexOf('async function importFile(){'));
-function harness(){const state={importing:false,saving:false,selectedFile:null,preview:{period:'2026-11'},importError:'',missingCoachAck:true,progress:35,page:4};const location={hash:'#/overview'},calls={render:0,messages:[],imports:0};const f=new Function('state','location','render','alertToast','importFile',`${block};return {useComplaintFile,invalidateImportPreview}`)(state,location,()=>calls.render++,m=>calls.messages.push(m),()=>calls.imports++);return {...f,state,location,calls};}
-test('header and dynamic Import Excel controls are real native file inputs, not synthetic clicks',()=>{assert.match(html,/<label[^>]*id="import-excel-button"[^>]*>[^]*?<input[^>]*id="global-excel-file"[^>]*type="file"/);assert.match(styles,/\.native-picker input\[type=file\][^}]*position:absolute;inset:0;width:100%;height:100%;opacity:0/);assert.match(source,/data-import-input/);assert.doesNotMatch(source,/chooseComplaintFile|input\.click\(\)/);assert.match(html,/startup-2\.10\.1\.js/);});
-test('selection handler queues before module startup and dispatches repeated selections',()=>{let onChange,events=[];const window={addEventListener(){}};const document={addEventListener(type,callback){if(type==='change')onChange=callback;},getElementById(){return null;},dispatchEvent(e){events.push(e);}};function CustomEvent(type,{detail}){this.type=type;this.detail=detail;}new Function('document','window','CustomEvent','setTimeout',boot)(document,window,CustomEvent,()=>{});const file={name:'test.xlsx'},input={type:'file',id:'global-excel-file',files:[file],value:'test.xlsx'};onChange({target:input});assert.equal(window.hubPendingFile,file);assert.equal(input.value,'');window.hubReady=true;onChange({target:input});assert.equal(events[0].detail,file);assert.match(source,/document.addEventListener\('hub-file-selected'/);});
-test('selected file navigates to library and clears stale review',()=>{const h=harness();h.useComplaintFile({name:'October.xlsx',size:68*1024*1024});assert.equal(h.location.hash,'#/library');assert.equal(h.state.selectedFile.name,'October.xlsx');assert.equal(h.state.preview,null);assert.equal(h.state.missingCoachAck,false);assert.equal(h.calls.render,1);});
-test('invalid, empty and oversized files are rejected visibly',()=>{for(const [name,size] of [['bad.exe',120],['empty.xlsx',0],['huge.xlsx',513*1024*1024]]){const h=harness();h.useComplaintFile({name,size});assert.ok(h.state.importError);assert.equal(h.state.selectedFile,null);assert.equal(h.state.missingCoachAck,false);assert.equal(h.calls.messages.length,1);}});
-test('month change invalidates the review and confirmation',()=>{const h=harness();h.invalidateImportPreview();assert.equal(h.state.preview,null);assert.equal(h.state.missingCoachAck,false);assert.match(h.calls.messages[0],/Analyze.*again/);});
-test('file cannot change during analysis or save',()=>{for(const flag of ['importing','saving']){const h=harness();h.state[flag]=true;h.state.selectedFile={name:'original.xlsx',size:50};h.useComplaintFile({name:'other.xlsx',size:40});assert.equal(h.state.selectedFile.name,'original.xlsx');assert.match(h.calls.messages[0],/Finish the current import/);}});
-test('storage startup and save guards prevent silent or duplicate operations',()=>{assert.match(source,/state\.dbLoading\|\|state\.dbError\)return/);assert.match(source,/state\.saving=true;render\(\);try\{const snapshot/);assert.match(source,/finally\{state\.saving=false;render\(\);\}/);assert.match(source,/id="clear-selected-file"/);assert.match(source,/watchdog\(\)/);});
-test('repair only touches app-scoped cache and never deletes saved database',()=>{const repair=get('update.js');assert.match(repair,/reg\.scope===root\.href/);assert.match(repair,/req\.url\.startsWith\(root\.href\)/);assert.doesNotMatch(repair,/indexedDB\.deleteDatabase|localStorage\.clear|sessionStorage\.clear/);assert.match(source,/Earlier imports need rechecking/);assert.match(source,/Search filter applied/);});
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 
-test('PHSL filename sets month and year automatically',()=>{const h=harness();h.useComplaintFile({name:'PHSL Customer Complaint Report - April 2026 (2).xlsx',size:100});assert.equal(h.state.uploadMonth,4);assert.equal(h.state.uploadYear,2026);assert.equal(h.calls.imports,1);});
+const get = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const html = get('index.html'), source = get('app.js'), boot = get('startup.js'), styles = get('styles.css');
+const block = source.slice(source.indexOf('const MONTH_NAMES ='),source.indexOf('const monthName='))
+ + source.slice(source.indexOf('function clearImport()'),source.indexOf('function importFile()'));
+
+function harness() {
+ const state = {preview:{period:'2026-11'},importedPeriod:'2026-11'};
+ const calls = {routes:[],messages:[],imports:0};
+ const make = new Function('state','navigate','alertToast','importFile',block+';return {filenamePeriod,useComplaintFile};');
+ const functions = make(state,route=>calls.routes.push(route),message=>calls.messages.push(message),()=>calls.imports++);
+ return {...functions,state,calls};
+}
+
+test('upload actions retain native file inputs',()=>{
+ assert.match(html,/<label[^>]*id="import-excel-button"[^>]*>[^]*?<input[^>]*id="global-excel-file"[^>]*type="file"/);
+ assert.match(styles,/\.native-picker input\[type=file\][^}]*position:\s*absolute/);
+ assert.match(source,/data-import-input/);
+ assert.doesNotMatch(source,/input\.click\(\)|id="start-import"|Earlier imports need rechecking/);
+});
+
+test('selection handler queues before startup and dispatches repeated selections',()=>{
+ let onChange;
+ const events = [], window = {addEventListener(){}};
+ const document = {
+  addEventListener(type,callback){if(type==='change')onChange=callback;},
+  getElementById(){return null;},
+  dispatchEvent(event){events.push(event);}
+ };
+ function CustomEvent(type,{detail}){this.type=type;this.detail=detail;}
+ new Function('document','window','CustomEvent','setTimeout',boot)(document,window,CustomEvent,()=>{});
+ const file = {name:'test.xlsx'}, input = {type:'file',id:'global-excel-file',files:[file],value:'test.xlsx'};
+ onChange({target:input});
+ assert.equal(window.hubPendingFile,file);
+ assert.equal(input.value,'');
+ window.hubReady = true;
+ onChange({target:input});
+ assert.equal(events[0].detail,file);
+});
+
+test('selecting a new file clears the previous extraction',()=>{
+ const app = harness();
+ app.useComplaintFile({name:'October.xlsx',size:123});
+ assert.deepEqual(app.calls.routes,['#/library']);
+ assert.equal(app.state.selectedFile.name,'October.xlsx');
+ assert.equal(app.state.preview,null);
+ assert.equal(app.state.importedPeriod,'');
+ assert.equal(app.calls.imports,0);
+});
+
+test('unsupported, empty and oversized files display an import error',()=>{
+ for(const [name,size] of [['wrong.exe',120],['empty.xlsx',0],['large.xlsx',513*1024*1024]]){
+  const app = harness();
+  app.useComplaintFile({name,size});
+  assert.ok(app.state.importError);
+  assert.equal(app.state.selectedFile,null);
+  assert.equal(app.calls.imports,0);
+ }
+});
+
+test('recognized filenames start extraction without a button',()=>{
+ const cases = [
+  ['PHSL Customer Complaint Report - April 2026 (2).xlsx','2026-04'],
+  ['Complaint Report_Jun_2026.xlsm','2026-06'],
+  ['2026-09 complaint report.csv','2026-09']
+ ];
+ for(const [name,period] of cases){
+  const app = harness();
+  app.useComplaintFile({name,size:100});
+  assert.equal(app.state.importPeriod,period);
+  assert.equal(app.calls.imports,1);
+ }
+});
+
+test('ambiguous reporting months require an explicit month',()=>{
+ const app = harness();
+ app.useComplaintFile({name:'May 2026 - June 2026.xlsx',size:100});
+ assert.equal(app.state.importPeriod,'');
+ assert.equal(app.calls.imports,0);
+});
+
+test('file cannot change during analysis or save',()=>{
+ for(const flag of ['importing','saving']){
+  const app = harness();
+  app.state[flag] = true;
+  app.state.selectedFile = {name:'original.xlsx',size:50};
+  app.useComplaintFile({name:'other.xlsx',size:40});
+  assert.equal(app.state.selectedFile.name,'original.xlsx');
+  assert.match(app.calls.messages[0],/Finish the current operation/);
+ }
+});
+
+test('repair only touches app-scoped cache and never deletes saved database',()=>{
+ const repair = get('update.js');
+ assert.match(repair,/reg\.scope===root\.href/);
+ assert.match(repair,/req\.url\.startsWith\(root\.href\)/);
+ assert.doesNotMatch(repair,/indexedDB\.deleteDatabase|localStorage\.clear|sessionStorage\.clear/);
+});

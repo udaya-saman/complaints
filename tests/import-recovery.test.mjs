@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {File} from 'node:buffer';
 import vm from 'node:vm';
-const source=readFileSync(new URL('../workbook-2.10.1.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../workbook-2.11.0.js',import.meta.url),'utf8');
 async function readCsv(text){
  const messages=[];
  const ctx=vm.createContext({Blob,TextDecoder,TextEncoder,ReadableStream,DecompressionStream,Date,setTimeout,clearTimeout,console,postMessage:x=>messages.push(x)});ctx.self=ctx;
@@ -23,9 +23,8 @@ test('outlet typographical errors are accepted but ambiguous outlets remain excl
  const r=await readCsv(input);assert.equal(r.records.length,2);assert.equal(r.stats.ignored,2);
  assert.deepEqual(Array.from(r.records.map(x=>x.outlet)),['Akuressa','Matara 2']);
 });
-test('zero-record review cannot overwrite an existing saved month',()=>{
- const app=readFileSync(new URL('../app.js',import.meta.url),'utf8');
- assert.ok(app.includes('No complaints to save. Existing monthly data has not been changed.'));
- assert.ok(app.includes('!state.preview.records.length'));
- assert.ok(!app.includes('id="coach-ack"'));
+test('a CSV with only an Outlet column keeps eligible rows',async()=>{
+ const result=await readCsv('Outlet\nGalle\nKegalle\nMatara');
+ assert.deepEqual(Array.from(result.records,record=>record.outlet),['Galle','Matara']);
+ assert.equal(result.stats.ignored,1);
 });

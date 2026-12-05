@@ -11,6 +11,30 @@ function zip(entries){const locals=[],central=[];let offset=0;for(const [name,so
 const row=(n,fields)=>'<row r="'+n+'">'+Object.entries(fields).map(([c,v])=>'<c r="'+c+n+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>').join('')+'</row>';
 const head={B:'Area Coach',C:'Outlet',D:'Order Date',F:'Customer Name',G:'Customer Contact Number',H:'Order Number',I:'Service Channel',J:'Complaint Channel',K:'Complaint Type',N:'Product Details',O:'Overwritten header',P:'Sales Centre Comment',Q:'Complaint lodged by',R:'outlet',U:'yes',V:'Closure Directive By',W:'Sales Centre Closure Status',X:'Customer Feedback Status',Y:'Remark'};
 const sample={B:'Tharanga',C:'Alutgama',D:'2026-05-12',F:'Synthetic customer',G:'0000000000',H:'TEST-01',I:'Take away',J:'GES',K:'Product related',N:'Synthetic product',O:'  Original & source <text>  ',P:'Synthetic sales response',Q:'Synthetic agent',R:'Synthetic action',U:'Yes',V:'Morris',W:'Pending',X:'Satisfied',Y:'Synthetic note'};
-export function syntheticWorkbook({empty=false}={}){const master=[row(1,head),row(2,{...sample,C:'Kegalle'}),...(empty?[]:[row(3,sample),row(4,sample),row(7,{...sample,C:'Matara 2',H:'TEST-02',W:'Pending',U:'',V:'',O:'Another source complaint'})])];
- const summary=[row(1,head),row(2,{...sample,C:'Megalle',O:'Not a source record'})];const wrap=rows=>'<worksheet><sheetData>'+rows.join('')+'</sheetData></worksheet>';
- return zip({'xl/workbook.xml':'<workbook><sheets><sheet name="Summary" r:id="rId1"/><sheet name="Master Sheet (2)" r:id="rId2"/></sheets></workbook>','xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>','xl/worksheets/sheet1.xml':wrap(summary),'xl/worksheets/sheet2.xml':wrap(master)});}
+export function syntheticWorkbook({empty=false,movedColumns=false,date1904=false,extraMasterState}={}) {
+ const headers={...head}, record={...sample};
+ if(movedColumns){
+  headers.A='Outlet Code';
+  headers.O='Notes from a previous layout';
+  headers.AA='Complaint Description';
+  record.A='Outside Scope';
+  record.AA=record.O;
+  record.O='Do not use this column as the complaint';
+ }
+ if(date1904)record.D=String((Date.UTC(2026,4,12)-Date.UTC(1904,0,1))/86400000);
+ const other={...record,C:'Matara 2',H:'TEST-02',W:'Pending',U:'',V:''};
+ other[movedColumns?'AA':'O']='Another source complaint';
+ const master=[row(1,headers),row(2,{...record,C:'Kegalle'}),...(empty?[]:[row(3,record),row(4,record),row(7,other)])];
+ const summary=[row(1,head),row(2,{...sample,C:'Megalle',O:'Not a source record'})];
+ const wrap=rows=>'<worksheet><sheetData>'+rows.join('')+'</sheetData></worksheet>';
+ const sheets=['<sheet name="Summary" r:id="rId1"/>','<sheet name="Master Sheet (2)" r:id="rId2"/>'];
+ const entries={'xl/worksheets/sheet1.xml':wrap(summary),'xl/worksheets/sheet2.xml':wrap(master)};
+ if(extraMasterState){
+  sheets.push('<sheet name="Master Sheet" r:id="rId3" state="'+extraMasterState+'"/>');
+  entries['xl/worksheets/sheet3.xml']=wrap(summary);
+ }
+ const links=sheets.map((_,index)=>'<Relationship Id="rId'+(index+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+(index+1)+'.xml"/>');
+ entries['xl/workbook.xml']='<workbook>'+(date1904?'<workbookPr date1904="1"/>':'')+'<sheets>'+sheets.join('')+'</sheets></workbook>';
+ entries['xl/_rels/workbook.xml.rels']='<Relationships>'+links.join('')+'</Relationships>';
+ return zip(entries);
+}

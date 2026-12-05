@@ -13,12 +13,25 @@ export function openDatabase(){
   return promise;
 }
 export async function listSnapshots(){const db=await openDatabase();return requestValue(db.transaction(STORE,'readonly').objectStore(STORE).getAll());}
-export async function saveSnapshot(snapshot){
-  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(snapshot.period)||!Array.isArray(snapshot.records))throw Error('Invalid monthly dataset.');
-  const db=await openDatabase();return new Promise((resolve,reject)=>{
-    const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put(snapshot);
-    tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error||Error('Unable to store this month. Export a backup and check available device storage.'));
-    tx.onabort=()=>reject(tx.error||Error('The monthly import was cancelled by storage.'));
+export async function saveSnapshot(snapshot, previous) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(snapshot.period) || !snapshot.records?.length) throw Error('No monthly complaints to save.');
+  const db = await openDatabase();
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction(STORE,'readwrite');
+    const store = tx.objectStore(STORE);
+    let saved = false;
+    const current = store.get(snapshot.period);
+    current.onsuccess = () => {
+      const existing = current.result;
+      const unchanged = previous ? existing && existing.savedAt === previous.savedAt : !existing;
+      if (unchanged) {
+        store.put(snapshot);
+        saved = true;
+      }
+    };
+    tx.oncomplete = () => resolve(saved);
+    tx.onerror = () => reject(tx.error || Error('Unable to store this month. Check available device storage.'));
+    tx.onabort = () => reject(tx.error || Error('The monthly import was cancelled by storage.'));
   });
 }
 export async function removeSnapshot(period){const db=await openDatabase();return new Promise((resolve,reject)=>{

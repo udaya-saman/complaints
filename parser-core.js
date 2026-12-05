@@ -2,6 +2,7 @@
 export const OUTLETS=['Akuressa','Aluthgama','Ambalangoda','Embilipitiya','Galle','Karapitiya','Matara','Matara 2','Megalle','Monaragala','Tangalle','Unawatuna','Welipenna A','Welipenna B'];
 export const CLUSTERS={tharanga:['Akuressa','Embilipitiya','Matara','Matara 2','Monaragala','Tangalle'],morris:['Aluthgama','Ambalangoda','Galle','Karapitiya','Megalle','Unawatuna','Welipenna A','Welipenna B']};
 export const normalized=v=>String(v??'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+export const reportKey=value=>String(value??'').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,'');
 const outletMap=new Map(OUTLETS.map(x=>[normalized(x),x]));
 for(const alias of ['matara02','matara2','mataraii'])outletMap.set(alias,'Matara 2');
 outletMap.set('alutgama','Aluthgama');
@@ -60,7 +61,7 @@ export function detectHeaders(row){
     type:v=>/^(complaint|issue|feedback)(type|category|classification)$/.test(v)
   };
   for(const [field,aliases] of Object.entries(HEADER_MATCH)){
-    const hit=entries.find(([,v])=>aliases.includes(v)||(patterns[field]?.(v)??false));
+    const hit=entries.find(([,v])=>v===aliases[0]) || entries.find(([,v])=>aliases.includes(v)) || entries.find(([,v])=>patterns[field]?.(v));
     if(hit)map[field]=hit[0];
   }
   // PHSL templates sometimes contain edited O/R/U column headings. Recover
@@ -71,14 +72,12 @@ export function detectHeaders(row){
     for(const [field,col] of Object.entries({description:'O',action:'R',closedFlag:'U'}))if(!map[field])map[field]=col;
     map.outlet='C';
   }
-  const hasNarrative=!!map.description;
-  const hasIdentity=!!(map.orderDate||map.orderNumber||map.customerName||map.lodgedBy);
   return map.outlet?map:null;
 }
 const pad=n=>String(n).padStart(2,'0');
 const validDate=(y,m,d)=>y>1900&&m>=1&&m<=12&&d>=1&&d<=31&&new Date(Date.UTC(y,m-1,d)).getUTCDate()===d;
-export function excelDate(value){if(value==null||String(value).trim()==='')return '';const s=String(value).trim();
- if(/^\d{4,5}(?:\.\d+)?$/.test(s)){const n=Number(s);if(n>20000&&n<100000)return new Date(Date.UTC(1899,11,30)+Math.floor(n)*86400000).toISOString().slice(0,10);}
+export function excelDate(value,date1904=false){if(value==null||String(value).trim()==='')return '';const s=String(value).trim();
+ if(/^\d{4,5}(?:\.\d+)?$/.test(s)){const n=Number(s);if(n>20000&&n<100000)return new Date((date1904?Date.UTC(1904,0,1):Date.UTC(1899,11,30))+Math.floor(n)*86400000).toISOString().slice(0,10);}
  let m=s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);if(m){const y=+m[1],mo=+m[2],d=+m[3];return validDate(y,mo,d)?`${y}-${pad(mo)}-${pad(d)}`:s;}
  m=s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);if(m){const y=+m[3],mo=+m[2],d=+m[1];return validDate(y,mo,d)?`${y}-${pad(mo)}-${pad(d)}`:s;}return s;
 }
@@ -106,17 +105,17 @@ const CATEGORIES=new Map([
 export function normalizeCategory(value){const source=text(value).replace(/\s+/g,' ');if(!source)return 'Uncategorized';return CATEGORIES.get(normalized(source))||source;}
 // Stable cross-month fingerprint. Order number + outlet + date is primary; fallback uses customer/description.
 export function complaintIdentity(r){const key=[r.outlet,normalized(r.orderNumber),r.orderDate];
- if(r.orderNumber&&!/^(na|nil|none|notavailable|unknown|unavailable|unabletotrace|notprovided|noordernumber|0)$/.test(normalized(r.orderNumber)))return fnv([...key,normalized(r.description)].join('|'));
- return fnv([r.outlet,r.orderDate,normalized(r.customerContact)||normalized(r.customerName),normalized(r.description)].join('|'));
+ if(r.orderNumber&&!/^(na|nil|none|notavailable|unknown|unavailable|unabletotrace|notprovided|noordernumber|0)$/.test(normalized(r.orderNumber)))return fnv([...key,reportKey(r.description)].join('|'));
+ return fnv([r.outlet,r.orderDate,normalized(r.customerContact)||reportKey(r.customerName),reportKey(r.description)].join('|'));
 }
-export function normalizeComplaint(row,map,sourceRow='',period='',{allowMissingCoach=false}={}){
+export function normalizeComplaint(row,map,sourceRow='',period='',{date1904=false}={}){
  const pick=key=>{const val=map[key]?text(row[map[key]]):'';return /^(#N\/A|#REF!|#VALUE!|#DIV\/0!|#NAME\?|#NUM!|#NULL!)$/i.test(val)?'':val;};
  const outlet=canonicalOutlet(pick('outlet'));
  if(!outlet)return {ignored:true,reason:pick('outlet')?'unknownOutlet':'blankOutlet',originalOutlet:pick('outlet'),sourceRow:Number(sourceRow)||0};
  const description=pick('description')||pick('type')||'';
  // Area Coach is informational only. Never reject by coach.
  const expectedCoach=coachForOutletAtPeriod(outlet,period),coachValue=pick('coach');
- const orderDate=excelDate(pick('orderDate')),orderNumber=pick('orderNumber'),customerName=pick('customerName');
+ const orderDate=excelDate(pick('orderDate'),date1904),orderNumber=pick('orderNumber'),customerName=pick('customerName');
  const closedFlag=pick('closedFlag'),closureDirective=pick('closureDirective'),statusRaw=pick('status');
  const sourceFields=Object.fromEntries(Object.entries(map).map(([key,col])=>[key,String(row[col]??'')]));
  const r={period,outlet,sourceFields,sourceOutlet:sourceFields.outlet??'',sourceOrderDate:sourceFields.orderDate??'',sourceDescription:sourceFields.description??'',cluster:expectedCoach,areaCoach:expectedCoach,sourceAreaCoach:coachValue,coachUnverified:false,

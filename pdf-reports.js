@@ -1,22 +1,85 @@
-// Dependency-free, fully offline PDF writer. Vector charts, selectable English text,
-// explicit page breaks, no third-party services or PDF rendering APIs required.
-import {summarize,OUTLETS,pendingAge,normalizeCategory} from './parser-core.js?v=2.5.0';
+// Device-only PDF writer. Standard fonts handle ASCII; shaped text is drawn
+// as a local bitmap with selectable Unicode text for scripts such as Sinhala.
+import {summarize,OUTLETS,pendingAge,normalizeCategory,reportKey} from './parser-core.js';
 const RED='#C8102E',INK='#20242B',GRAY='#586372',PAPER='#FFFFFF',LIGHT='#F3F5F7',GREEN='#27744B',GOLD='#B7791F';
-const safe=s=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[\u2018\u2019]/g,"'").replace(/[\u2013\u2014]/g,'-').replace(/[\u201c\u201d]/g,'"').replace(/[\u2022]/g,'-').replace(/[^\x20-\x7E\n\r\t]/g,'?');
+const pdfUnicode=value=>'FEFF'+value.split('').map(char=>char.charCodeAt(0).toString(16).padStart(4,'0')).join('');
+const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+
+function textBitmap(text,size,bold) {
+ if (typeof document==='undefined') return null;
+ const canvas=document.createElement('canvas');
+ const context=canvas.getContext('2d',{willReadFrequently:true});
+ if (!context) return null;
+ const ratio=3;
+ const font=`${bold?'bold ':''}${size*ratio}px "Noto Sans Sinhala", "Noto Sans Tamil", Arial, sans-serif`;
+ context.font=font;
+ const metrics=context.measureText(text);
+ const left=Math.ceil(Math.max(0,metrics.actualBoundingBoxLeft||0))+1;
+ const ascent=Math.ceil(metrics.actualBoundingBoxAscent||size*ratio)+1;
+ const descent=Math.ceil(metrics.actualBoundingBoxDescent||0)+1;
+ canvas.width=left+Math.ceil(Math.max(metrics.width,metrics.actualBoundingBoxRight||0))+1;
+ canvas.height=ascent+descent;
+ context.font=font;
+ context.textBaseline='alphabetic';
+ context.fillText(text,left,ascent);
+ const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+ const stride=Math.ceil(canvas.width/8), bits=new Uint8Array(stride*canvas.height);
+ for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){
+  if(pixels[(y*canvas.width+x)*4+3]>=100)bits[y*stride+(x>>3)]|=128>>(x%8);
+ }
+ const stream=Array.from(bits,byte=>byte.toString(16).padStart(2,'0')).join('')+'>';
+ return {stream,width:canvas.width,height:canvas.height,w:canvas.width/ratio,h:canvas.height/ratio,left:left/ratio,descent:descent/ratio};
+}
 const hex=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255).toFixed(3)).join(' ');
-const escapePdf=s=>safe(s).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)').replace(/\r|\n/g,' ');
+const escapePdf=s=>s.replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)').replace(/\r|\n/g,' ');
 const n=v=>Number(v).toFixed(2).replace(/\.00$/,'');
 const labelMonth=v=>/^\d{4}-\d{2}$/.test(v)?new Date(v+'-01T12:00:00Z').toLocaleDateString('en-GB',{month:'short',year:'numeric',timeZone:'UTC'}):v;
-function wrap(value,maxWidth,size=9){const parts=safe(value||'Not provided').split(/\n/);const lines=[];const max=Math.max(10,Math.floor(maxWidth/(size*.53)));
-  for(const p of parts){const words=p.split(/\s+/);let line='';for(let word of words){while(word.length>max){if(line){lines.push(line);line='';}lines.push(word.slice(0,max));word=word.slice(max);}if(!word)continue;const s=line?line+' '+word:word;if(s.length>max&&line){lines.push(line);line=word;}else line=s;}lines.push(line||' ');}return lines;
+function wrap(value,maxWidth,size=9) {
+ const max=Math.max(10,Math.floor(maxWidth/(size*.53))), lines=[];
+ for (const paragraph of String(value||'Not provided').split(/\r\n?|\n/)) {
+  let line='';
+  for (let word of paragraph.split(/\s+/)) {
+   if (!word) continue;
+   if (word.length>max) {
+    const parts=graphemes?Array.from(graphemes.segment(word),part=>part.segment):Array.from(word);
+    while (parts.length>max) {
+     if (line) { lines.push(line); line=''; }
+     lines.push(parts.splice(0,max).join(''));
+    }
+    word=parts.join('');
+   }
+   if (line && line.length+1+word.length>max) { lines.push(line); line=word; }
+   else line=line?line+' '+word:word;
+  }
+  lines.push(line||' ');
+ }
+ return lines;
 }
 class PDF {
- constructor(width=595.28,height=841.89){this.W=width;this.H=height;this.pages=[];this.ops=[];this.pageNo=0;this.y=0;this.title='';this.period='';}
+ constructor(width=595.28,height=841.89){this.W=width;this.H=height;this.pages=[];this.ops=[];this.glyphImages=[];this.pageNo=0;this.y=0;this.title='';this.period='';}
  cmd(s){this.ops.push(s);}
  rect(x,top,w,h,color=LIGHT){this.cmd(`${hex(color)} rg ${n(x)} ${n(this.H-top-h)} ${n(w)} ${n(h)} re f`);}
  stroke(x,top,w,h,color='#D7DCE1'){this.cmd(`${hex(color)} RG 0.75 w ${n(x)} ${n(this.H-top-h)} ${n(w)} ${n(h)} re S`);}
  line(x,top,x2,top2,color='#D8DDE3',width=.8){this.cmd(`${hex(color)} RG ${n(width)} w ${n(x)} ${n(this.H-top)} m ${n(x2)} ${n(this.H-top2)} l S`);}
- text(x,top,s,size=10,{bold=false,color=INK}={}){this.cmd(`${hex(color)} rg BT /${bold?'FB':'FR'} ${n(size)} Tf 1 0 0 1 ${n(x)} ${n(this.H-top-size)} Tm (${escapePdf(s)}) Tj ET`);}
+ text(x,top,value,size=10,{bold=false,color=INK}={}) {
+  const text=String(value??'').replace(/\r\n?|\n|\t/g,' ');
+  const baseline=this.H-top-size;
+  const render=(str,mode='')=>`${hex(color)} rg BT /${bold?'FB':'FR'} ${n(size)} Tf ${mode}1 0 0 1 ${n(x)} ${n(baseline)} Tm (${escapePdf(str)}) Tj ET`;
+  if (/^[\x20-\x7E]*$/.test(text)) {
+   this.cmd(render(text));
+   return;
+  }
+  const bitmap=textBitmap(text,size,bold);
+  this.cmd(`/Span << /ActualText <${pdfUnicode(text)}> >> BDC`);
+  if (bitmap) {
+   const name=`Text${this.glyphImages.push(bitmap)}`;
+   this.cmd(`q ${hex(color)} rg ${n(bitmap.w)} 0 0 ${n(bitmap.h)} ${n(x-bitmap.left)} ${n(baseline-bitmap.descent)} cm /${name} Do Q`);
+   this.cmd(`q ${render(' ','3 Tr ')} Q`);
+  } else {
+   this.cmd(render(text.replace(/[^\x20-\x7E]/g,'?')));
+  }
+  this.cmd('EMC');
+ }
  multiline(x,top,value,width,size=9,{color=INK,bold=false,lineHeight=13,maxLines=0}={}){const lines=wrap(value,width,size);const use=maxLines?lines.slice(0,maxLines):lines;use.forEach((s,i)=>this.text(x,top+i*lineHeight,s,size,{bold,color}));return use.length*lineHeight;}
  page(title='Customer Complaints Hub',subtitle=''){if(this.ops.length)this.pages.push(this.ops.join('\n'));this.ops=[];this.pageNo++;this.title=title;
   this.rect(0,0,this.W,9,RED);this.rect(0,9,this.W,63,PAPER);this.text(36,25,'PIZZA HUT  /  SRI LANKA',9,{bold:true,color:RED});this.text(36,43,title,18,{bold:true,color:INK});if(subtitle)this.text(this.W-250,29,subtitle,8,{color:GRAY});
@@ -28,8 +91,10 @@ class PDF {
  output(){if(this.ops.length)this.pages.push(this.ops.join('\n'));this.ops=[];this.footer();
    const o=[''],add=s=>(o.push(s),o.length-1);const fr=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');const fb=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
    const pageTree=add('');const pageIds=[];
+   const imageIds=this.glyphImages.map(({width,height,stream})=>add(`<< /Type /XObject /Subtype /Image /ImageMask true /BitsPerComponent 1 /Width ${width} /Height ${height} /Decode [1 0] /Filter /ASCIIHexDecode /Length ${stream.length} >>\nstream\n${stream}\nendstream`));
    for(const stream of this.pages){const content=add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
-     pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 ${n(this.W)} ${n(this.H)}] /Resources << /Font << /FR ${fr} 0 R /FB ${fb} 0 R >> >> /Contents ${content} 0 R >>`));}
+     const images=[...stream.matchAll(/\/Text(\d+) Do/g)].map(([,index])=>`/Text${index} ${imageIds[Number(index)-1]} 0 R`).join(' ');
+     pageIds.push(add(`<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 ${n(this.W)} ${n(this.H)}] /Resources << /Font << /FR ${fr} 0 R /FB ${fb} 0 R >> ${images?`/XObject << ${images} >>`:''} >> /Contents ${content} 0 R >>`));}
    o[pageTree]=`<< /Type /Pages /Kids [${pageIds.map(id=>`${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
    const catalog=add(`<< /Type /Catalog /Pages ${pageTree} 0 R >>`);
    let text='%PDF-1.4\n%Offline PDF\n';const offsets=[0];for(let i=1;i<o.length;i++){offsets.push(text.length);text+=`${i} 0 obj\n${o[i]}\nendobj\n`;}
@@ -39,7 +104,7 @@ class PDF {
    return new Blob([text],{type:'application/pdf'});
  }
 }
-const group=(rows,getter)=>{const map=new Map();for(const r of rows){const k=getter(r)||'Uncategorized',key=String(k).toLowerCase().replace(/[^a-z0-9]+/g,'');if(!map.has(key))map.set(key,{name:k,count:0});map.get(key).count++;}return [...map.values()].map(v=>[v.name,v.count]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));};
+const group=(rows,getter)=>{const map=new Map();for(const r of rows){const k=getter(r)||'Uncategorized',key=reportKey(k);if(!map.has(key))map.set(key,{name:k,count:0});map.get(key).count++;}return [...map.values()].map(v=>[v.name,v.count]).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));};
 function heading(doc,text,sub=''){doc.ensure(53);doc.text(36,doc.y,text,13,{bold:true});doc.y+=23;if(sub){doc.text(36,doc.y,sub,8,{color:GRAY});doc.y+=19;}}
 function table(doc,heads,rows,widths,{rowHeight=25,firstWidth=0}={}){const x=36;let y=doc.y;
  const header=()=>{doc.rect(x,doc.y,doc.W-72,29,INK);let col=x+10;heads.forEach((h,i)=>{doc.text(col,doc.y+8,h,8,{bold:true,color:PAPER});col+=widths[i];});doc.y+=29;};header();
