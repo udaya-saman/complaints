@@ -1,4 +1,4 @@
-# Customer Complaints Hub 2.11.0
+# Customer Complaints Hub 2.11.1
 
 The dashboard extracts complaints for 14 approved Pizza Hut Sri Lanka outlets from monthly Excel or CSV reports. It runs offline after the first successful load. Reports are stored in the current browser.
 
@@ -6,7 +6,7 @@ The dashboard extracts complaints for 14 approved Pizza Hut Sri Lanka outlets fr
 
 - Choose **Upload report**. The app detects the reporting month from filenames such as `April 2026.xlsx`, `Apr_2026.xlsx`, or `2026-04.xlsx`. If the filename is ambiguous, select the reporting month once.
 - The Data library shows the extracted complaints and the pending and resolved counts. New months save automatically. Use **Replace saved report** to overwrite an existing month. An empty extraction leaves the saved report in place.
-- Use Overview, Complaints, and Monthly trends to filter by reporting month, cluster, outlet, channel, or status and review individual records. PDF reports use the current selection.
+- Use Overview, Complaints, and Monthly trends to filter by reporting month, cluster, outlet, channel, or status and review individual records. Service channel and Complaint channel are visible directly in the filter panel. PDF reports use the current selection.
 
 ## Extraction rules
 

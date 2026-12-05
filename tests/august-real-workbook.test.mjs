@@ -4,7 +4,7 @@ import {File} from 'node:buffer';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 test('August-format complaint input retains both eligible records',async()=>{
- const src=readFileSync(new URL('../workbook-2.11.0.js',import.meta.url),'utf8');
+ const src=readFileSync(new URL('../workbook-2.11.1.js',import.meta.url),'utf8');
  assert.match(src,/function chooseCandidate/);
  const csv=['Outlet,Complaint Description,Area Coach,Order Number,Sales Centre Closure Status','Matara,Cold food,Another coach,ABC-1,Pending','Galle,Wrong order,Morris,ABC-2,Resolved'].join('\n');
  const messages=[];

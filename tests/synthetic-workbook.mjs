@@ -22,7 +22,7 @@ export function syntheticWorkbook({empty=false,movedColumns=false,date1904=false
   record.O='Do not use this column as the complaint';
  }
  if(date1904)record.D=String((Date.UTC(2026,4,12)-Date.UTC(1904,0,1))/86400000);
- const other={...record,C:'Matara 2',H:'TEST-02',W:'Pending',U:'',V:''};
+ const other={...record,C:'Matara 2',H:'TEST-02',I:'Delivery',J:'Call centre',W:'Pending',U:'',V:''};
  other[movedColumns?'AA':'O']='Another source complaint';
  const master=[row(1,headers),row(2,{...record,C:'Kegalle'}),...(empty?[]:[row(3,record),row(4,record),row(7,other)])];
  const summary=[row(1,head),row(2,{...sample,C:'Megalle',O:'Not a source record'})];

@@ -106,9 +106,17 @@ try{
  assert.equal(await page.locator('.kpi-val').first().innerText(),'1');
  await page.locator('#scope-select').selectOption('outlet:Aluthgama');
  assert.equal(await page.locator('.kpi-val').first().innerText(),'2');
- await page.locator('#channel-filters summary').click();
- await page.locator('#service-channel').selectOption('take away');
+ const serviceChannel=page.getByRole('combobox',{name:'Service channel'});
+ const complaintChannel=page.getByRole('combobox',{name:'Complaint channel'});
+ await page.locator('#scope-select').selectOption('all');
+ assert.ok(await serviceChannel.isVisible());
+ assert.ok(await complaintChannel.isVisible());
+ await serviceChannel.selectOption('take away');
  assert.equal(await page.locator('.kpi-val').first().innerText(),'2');
+ await complaintChannel.selectOption('call centre');
+ assert.equal(await page.locator('.kpi-val').first().innerText(),'0');
+ await serviceChannel.selectOption('delivery');
+ assert.equal(await page.locator('.kpi-val').first().innerText(),'1');
 
  await page.locator('#clear-filters').click();
  await go(page,'reports');
@@ -134,6 +142,14 @@ try{
   for(const route of ['overview','complaints','trends','reports','library']){
    await nav.locator(`[data-nav="${route}"]`).click();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),`${route} overflows at ${width}px`);
+   if(route!=='library'){
+    assert.ok(await serviceChannel.isVisible());
+    assert.ok(await complaintChannel.isVisible());
+    if(width<741){
+     assert.ok((await serviceChannel.boundingBox()).height>=44);
+     assert.ok((await complaintChannel.boundingBox()).height>=44);
+    }
+   }
    if(route==='complaints'&&width<741)assert.ok(await page.locator('.mobile-complaint-card').first().isVisible());
   }
  }

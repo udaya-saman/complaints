@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.11.1 — Visible channel filters
+
+- Show Service channel and Complaint channel alongside the other filters, with touch-sized controls and a two-column phone layout.
+
 ## v2.11.0 — Responsive dashboard and automatic extraction
 
 - Redesigned the dashboard, complaint register, filters, and Data library for desktop and phone layouts.

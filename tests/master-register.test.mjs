@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {syntheticWorkbook} from './synthetic-workbook.mjs';
 
-const source=readFileSync(new URL('../workbook-2.11.0.js',import.meta.url),'utf8');
+const source=readFileSync(new URL('../workbook-2.11.1.js',import.meta.url),'utf8');
 
 async function extract(options={},fallback=false) {
  let result,error;
